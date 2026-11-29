@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/Kaique292/squadview/compare/v0.16.0...v0.16.1) (2026-11-29)
+
+
+### 🐛 Correções
+
+* **media:** põe a luz ambiente por baixo da live em foco ([#170](https://github.com/Kaique292/squadview/issues/170)) ([f8f0741](https://github.com/Kaique292/squadview/commit/f8f07410d97ada93b773a19e491a0b466f9aef15))
+
 ## [0.16.0](https://github.com/Kaique292/squadview/compare/v0.15.0...v0.16.0) (2026-11-27)
 
 
