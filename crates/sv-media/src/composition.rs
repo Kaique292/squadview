@@ -28,6 +28,14 @@ use windows::core::{Interface, Result};
 
 use crate::window::Bounds;
 
+/// O `insertAbove` do `AddVisual` sem visual de referência é o contrário do que o nome sugere
+/// (ver a documentação do `IDCompositionVisual::AddVisual`): `TRUE` fica "acima de nenhum irmão",
+/// isto é, por baixo de todos; `FALSE`, por cima de todos. Trocados, a luz ambiente cobria a live
+/// em foco e ela ficava preta.
+const BELOW_ALL: bool = true;
+/// Ver [`BELOW_ALL`]: os vídeos entram por cima da luz ambiente.
+const ABOVE_ALL: bool = false;
+
 /// Uma janela que recebe vídeos: o alvo de composição dela e a raiz onde os vídeos entram.
 struct Host {
     _target: IDCompositionTarget,
@@ -157,7 +165,7 @@ impl Comp {
             let _ = scale.SetScaleX2(area.width as f32 / AMBIENT_SIZE.width as f32);
             let _ = scale.SetScaleY2(area.height as f32 / AMBIENT_SIZE.height as f32);
             // No fundo de tudo: por baixo dos vídeos e da página.
-            self.ambient.in_tree = root.AddVisual(visual, false, None).is_ok();
+            self.ambient.in_tree = root.AddVisual(visual, BELOW_ALL, None).is_ok();
         }
     }
 }
@@ -463,7 +471,7 @@ impl Layer {
             }
             if !state.in_tree
                 && let Some(host) = comp.hosts.get(&state.host)
-                && host.root.AddVisual(&v.visual, true, None).is_ok()
+                && host.root.AddVisual(&v.visual, ABOVE_ALL, None).is_ok()
             {
                 state.in_tree = true;
             }

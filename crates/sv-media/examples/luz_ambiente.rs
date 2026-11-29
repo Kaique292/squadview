@@ -262,7 +262,8 @@ fn main() -> windows::core::Result<()> {
             set(&clip, 18.0)?;
         }
         live.SetClip(&clip)?;
-        root.AddVisual(&live, true, None)?;
+        // Sem visual de referência, `false` põe por cima de todos os irmãos (por cima da luz).
+        root.AddVisual(&live, false, None)?;
         desktop.Commit()?;
 
         let context1: ID3D11DeviceContext1 = gpu.context.cast()?;
