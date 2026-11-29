@@ -829,6 +829,105 @@ mod tests {
         drop((video, pip, app));
     }
 
+    /// O brilho (0 a 255) do pixel da tela no ponto `(x, y)` da área de cliente de `window`.
+    fn brilho_na_tela(window: &VideoWindow, x: i32, y: i32) -> u32 {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::Graphics::Gdi::{ClientToScreen, GetDC, GetPixel, ReleaseDC};
+        let hwnd = HWND(window.hwnd as *mut _);
+        let mut p = POINT { x, y };
+        // SAFETY: janela viva; o DC da tela é devolvido logo depois de ler o pixel.
+        let cor = unsafe {
+            let _ = ClientToScreen(hwnd, &mut p);
+            let dc = GetDC(None);
+            let cor = GetPixel(dc, p.x, p.y).0;
+            ReleaseDC(None, dc);
+            cor
+        };
+        ((cor & 0xff) + ((cor >> 8) & 0xff) + ((cor >> 16) & 0xff)) / 3
+    }
+
+    /// Um quadro com a metade esquerda branca e a direita preta.
+    fn metade_branca(gpu: &Gpu) -> GpuFrame {
+        use sv_gpu::testing::{layout, texture};
+        use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
+        let size = Size::new(64, 36);
+        let (pitch, rows) = layout(DXGI_FORMAT_NV12, size);
+        let mut data = vec![128u8; pitch * rows];
+        for (i, y) in data[..pitch * size.height as usize].iter_mut().enumerate() {
+            *y = if i % pitch < pitch / 2 { 235 } else { 16 };
+        }
+        GpuFrame {
+            texture: texture(gpu, size, DXGI_FORMAT_NV12, Some(&data)).unwrap(),
+            slice: 0,
+            size,
+            timestamp_us: 0,
+        }
+    }
+
+    /// Regressão: a luz ambiente entrava por cima dos vídeos e a live em foco ficava preta.
+    /// Olha a tela de verdade: dentro do quadro, aparece a live; fora dele, a luz.
+    #[test]
+    #[ignore = "precisa de placa de vídeo e de uma sessão de desktop, com a janela visível"]
+    fn luz_ambiente_fica_por_baixo_da_live_na_tela() {
+        use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow};
+        let gpu = Gpu::new().unwrap();
+        let app = solta("SquadView (app, luz por baixo)");
+        let hwnd = HWND(app.hwnd as *mut _);
+        // SAFETY: janela viva; só a põe na frente das outras para a tela mostrar o que ela compõe.
+        unsafe {
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            let _ = SetForegroundWindow(hwnd);
+        }
+        assert!(eventually(|| app.shared.width.load(Ordering::Relaxed) > 0));
+        let (w, h) = (
+            app.shared.width.load(Ordering::Relaxed) as i32,
+            app.shared.height.load(Ordering::Relaxed) as i32,
+        );
+        // O quadro na metade direita da sala: a metade branca da live cai onde a luz é preta.
+        let largura = w / 2 - 40;
+        let quadro = Bounds {
+            x: w / 2 + 20,
+            y: 20,
+            width: largura as u32,
+            height: (largura * 9 / 16) as u32,
+        };
+        let video = composto(&app).expect("DirectComposition");
+        let control = video.control();
+        let layer = control.layer().unwrap().clone();
+        control.set_bounds(quadro);
+        layer.set_ambient(true);
+        crate::set_ambient_area(Some(Bounds {
+            x: 0,
+            y: 0,
+            width: w as u32,
+            height: h as u32,
+        }));
+        let mut renderer = video.renderer(&gpu).expect("swap chain de composição");
+        let frame = metade_branca(&gpu);
+        for _ in 0..30 {
+            renderer.present(&frame).unwrap();
+            std::thread::sleep(Duration::from_millis(16));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            Layer::ambient_placed().map(|a| a.width),
+            Some(w as u32),
+            "a luz está na sala"
+        );
+
+        let na_live = brilho_na_tela(&app, quadro.x + largura / 4, quadro.y + quadro.height as i32 / 2);
+        let na_luz = brilho_na_tela(&app, w / 4, h * 3 / 4);
+        assert!(na_luz > 120, "a luz aparece fora do quadro (brilho {na_luz})");
+        assert!(
+            na_live > 200,
+            "a metade branca da live aparece no quadro, não a luz preta por cima (brilho {na_live})"
+        );
+
+        drop(renderer);
+        crate::set_ambient_area(None);
+        drop((video, app));
+    }
+
     fn nv12_frame(gpu: &Gpu, size: Size) -> GpuFrame {
         use sv_gpu::testing::texture;
         use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
